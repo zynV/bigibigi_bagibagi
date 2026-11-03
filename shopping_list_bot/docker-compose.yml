@@ -1,0 +1,15 @@
+name: family-shopping-bot
+services:
+  shopping-list-bot:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_PATH: /app/data/shopping.sqlite3
+    volumes:
+      - shopping_data:/app/data
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  shopping_data:
