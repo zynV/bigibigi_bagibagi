@@ -110,6 +110,26 @@ async def month_button(call: CallbackQuery, reports: ReportService, state: FSMCo
                             message_id=call.message.message_id)
 
 
+@router.callback_query(F.data == "menu:latest")
+async def latest_button(call: CallbackQuery, reports: ReportService, state: FSMContext, ui: ChatUI):
+    await call.answer()
+    members = await reports.latest_by_member(call.message.chat.id)
+    lines = ["<b>🧾 Останні 3 витрати кожного</b>"]
+    for author, items in members:
+        lines.extend(["", f"<b>👤 {escape(author)}</b>"])
+        if not items:
+            lines.append("Витрат поки немає.")
+        for item in items:
+            local = datetime.fromisoformat(item.occurred_at).astimezone(WARSAW)
+            lines.append(
+                f"\n📅 {local:%d.%m.%Y %H:%M} · <b>{money(item.amount_grosz)}</b>\n"
+                f"📝 {escape(item.note or 'Без назви')}\n{escape(item.category)}"
+            )
+    await clear_expense(call.bot, call.message.chat.id, state)
+    await ui.show(call.bot, call.message.chat.id, "\n".join(lines), back_keyboard(),
+                  message_id=call.message.message_id)
+
+
 async def send_history(
     bot, chat_id: int, actor_id: int, cfg: Settings, reports: ReportService, ui: ChatUI,
     *, message_id: int | None = None, notice: str | None = None,

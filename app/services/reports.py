@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from app.db.models import Expense, Category, Family, User
+from app.db.models import Expense, Category, Family, FamilyMember, User
 from app.services.dates import period_bounds, month_bounds
 
 
@@ -133,6 +133,30 @@ class ReportService:
             return [HistoryItem(e.id, e.occurred_at, f"{emoji} {name}", e.amount_grosz,
                                 author, tg_id, e.note)
                     for e, emoji, name, author, tg_id in rows]
+
+    async def latest_by_member(self, chat_id: int) -> list[tuple[str, list[HistoryItem]]]:
+        async with self.sessions() as session:
+            family_id = await self._family_id(session, chat_id)
+            members = (await session.scalars(
+                select(User).join(FamilyMember, FamilyMember.user_id == User.id)
+                .where(FamilyMember.family_id == family_id, User.is_active.is_(True))
+                .order_by(User.telegram_id)
+            )).all()
+            result = []
+            for member in members:
+                rows = (await session.execute(
+                    select(Expense, Category.emoji, Category.name)
+                    .join(Category, Category.id == Expense.category_id)
+                    .where(Expense.family_id == family_id, Expense.user_id == member.id,
+                           Expense.deleted_at.is_(None))
+                    .order_by(Expense.occurred_at.desc(), Expense.id.desc()).limit(3)
+                )).all()
+                result.append((member.display_name, [
+                    HistoryItem(e.id, e.occurred_at, f"{emoji} {name}", e.amount_grosz,
+                                member.display_name, member.telegram_id, e.note)
+                    for e, emoji, name in rows
+                ]))
+            return result
 
     async def export(self, chat_id: int) -> list[HistoryItem]:
         # No upper bound here: exports are an explicit admin-only operation.

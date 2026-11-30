@@ -16,9 +16,10 @@ def main_keyboard() -> InlineKeyboardMarkup:
         ("📊 Місяць", "menu:month"), ("📜 Історія", "menu:history"),
         ("🗓 Попередні місяці", "menu:months"),
         ("🗂 Категорії", "menu:categories"), ("↩️ Скасувати останню", "menu:undo"),
+        ("🧾 Останні витрати", "menu:latest"),
     ):
         builder.button(text=text, callback_data=code)
-    builder.adjust(1, 2, 2, 1, 2)
+    builder.adjust(1, 2, 2, 1, 2, 1)
     return builder.as_markup()
 
 
