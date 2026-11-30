@@ -88,8 +88,13 @@ def test_member_breakdown_keeps_equal_names_separate_and_shows_zero():
     old = Report(50, 1, [("🛒 Продукти", 50)], [],
                  {"🛒 Продукти": [(1, "A <B>", 50), (2, "A <B>", 0)]})
     text = comparisons.comparison_text((2025, 11), (2025, 10), current, old)
-    assert "👤 A &lt;B&gt;: 0,50 zł → <b>1,00 zł</b>" in text
-    assert "👤 A &lt;B&gt;: 0,00 zł → <b>2,00 zł</b>" in text
+    assert "Учасник 1 — A &lt;B&gt;" in text
+    assert "Учасник 2 — A &lt;B&gt;" in text
+    assert "│ Учасник 1 │    0,50 │    1,00 │" in text
+    assert "│ Учасник 2 │    0,00 │    2,00 │" in text
+    assert "<pre>┌" in text and "┘</pre>" in text
+    table = re.search(r"<pre>(.*?)</pre>", text, re.S)[1]
+    assert len({len(line) for line in table.splitlines()}) == 1
 
 
 def test_category_pagination_fits_long_names_and_reaches_every_category():

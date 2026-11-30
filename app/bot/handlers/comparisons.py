@@ -39,6 +39,30 @@ def change_text(amount: int, baseline: int) -> str:
     return f"{signed} ({percent_text}%)"
 
 
+def spending_table(selected: tuple[int, int], baseline: tuple[int, int],
+                   rows: list[tuple[str, int, int]]) -> str:
+    """Keep names/emoji in a legend; the grid contains fixed-width text and numbers."""
+    cells = [("Хто", f"{baseline[1]:02d}.{baseline[0]:04d}",
+              f"{selected[1]:02d}.{selected[0]:04d}")]
+    cells.extend((label, money(old).removesuffix(" zł"), money(amount).removesuffix(" zł"))
+                 for label, old, amount in rows)
+    widths = [max(len(row[column]) for row in cells) for column in range(3)]
+
+    def border(left, middle, right):
+        return left + middle.join("─" * (width + 2) for width in widths) + right
+
+    def row_text(row):
+        return "│ " + " │ ".join(
+            value.ljust(widths[index]) if index == 0 else value.rjust(widths[index])
+            for index, value in enumerate(row)
+        ) + " │"
+
+    lines = [border("┌", "┬", "┐"), row_text(cells[0]), border("├", "┼", "┤")]
+    lines.extend(row_text(row) for row in cells[1:])
+    lines.append(border("└", "┴", "┘"))
+    return "<pre>" + escape("\n".join(lines)) + "</pre>"
+
+
 def comparison_text(selected: tuple[int, int], baseline: tuple[int, int],
                     report: Report, previous: Report, page: int = 0) -> str:
     lines = [
@@ -56,10 +80,19 @@ def comparison_text(selected: tuple[int, int], baseline: tuple[int, int],
     if not names:
         lines.extend(["", "Витрат в обох місяцях немає."])
     else:
-        lines.extend(["", "<b>За категоріями</b>", "Для порівняння → обраний:"])
+        participants = {}
+        for source in (previous, report):
+            for members in source.category_authors.values():
+                for user_id, author, _ in members:
+                    participants[user_id] = author
+        numbers = {user_id: index for index, user_id in enumerate(sorted(participants), 1)}
+        lines.extend(["", "<b>За категоріями · суми в zł</b>"])
+        lines.extend(f"Учасник {numbers[user_id]} — {escape(participants[user_id])}"
+                     for user_id in sorted(participants))
         for name in names:
             amount, old = current_categories.get(name, 0), old_categories.get(name, 0)
-            lines.append(f"\n{escape(name)}\n{money(old)} → {money(amount)}\n{change_text(amount, old)}")
+            lines.append(f"\n<b>{escape(name)}</b>")
+            rows = []
             current_members = {user_id: (author, value)
                                for user_id, author, value in report.category_authors.get(name, [])}
             old_members = {user_id: (author, value)
@@ -70,7 +103,10 @@ def comparison_text(selected: tuple[int, int], baseline: tuple[int, int],
                 else:
                     author, value = old_members[user_id][0], 0
                 old_value = old_members.get(user_id, (author, 0))[1]
-                lines.append(f"👤 {escape(author)}: {money(old_value)} → <b>{money(value)}</b>")
+                rows.append((f"Учасник {numbers[user_id]}", old_value, value))
+            rows.append(("Разом", old, amount))
+            lines.append(spending_table(selected, baseline, rows))
+            lines.append(f"Зміна: {change_text(amount, old)}")
     if pages > 1:
         lines.append(f"\nСторінка {page + 1} з {pages}")
     return "\n".join(lines)
