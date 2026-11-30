@@ -80,3 +80,33 @@ def test_report_fits_telegram_with_all_categories():
     text = comparisons.comparison_text((2025, 11), (2025, 10), report, replace(report, total_grosz=0))
     visible = unescape(re.sub(r"<[^>]+>", "", text))
     assert len(visible.encode("utf-16-le")) // 2 < 4096
+
+
+def test_member_breakdown_keeps_equal_names_separate_and_shows_zero():
+    current = Report(300, 2, [("🛒 Продукти", 300)], [],
+                     {"🛒 Продукти": [(1, "A <B>", 100), (2, "A <B>", 200)]})
+    old = Report(50, 1, [("🛒 Продукти", 50)], [],
+                 {"🛒 Продукти": [(1, "A <B>", 50), (2, "A <B>", 0)]})
+    text = comparisons.comparison_text((2025, 11), (2025, 10), current, old)
+    assert "👤 A &lt;B&gt;: 0,50 zł → <b>1,00 zł</b>" in text
+    assert "👤 A &lt;B&gt;: 0,00 zł → <b>2,00 zł</b>" in text
+
+
+def test_category_pagination_fits_long_names_and_reaches_every_category():
+    categories = [(f"Категорія {index}", 100000000) for index in range(14)]
+    breakdown = {name: [(1, "👩" * 120, total), (2, "👨" * 120, 0)]
+                 for name, total in categories}
+    report = Report(1400000000, 14, categories, [], breakdown)
+    seen = []
+    for page in range(5):
+        names, actual_page, pages = comparisons.category_page(report, report, page)
+        seen.extend(names)
+        assert actual_page == page and pages == 5
+        text = comparisons.comparison_text((2025, 11), (2025, 10), report, report, page)
+        visible = unescape(re.sub(r"<[^>]+>", "", text))
+        assert len(visible.encode("utf-16-le")) // 2 < 4096
+        keys = str(comparisons.comparison_keyboard((2025, 11), (2025, 10), page, pages))
+        if page < 4:
+            assert f"compare:2025-11:2025-10:{page + 1}" in keys
+    assert len(set(seen)) == 14
+    assert comparisons.category_page(report, report, 999)[1] == 4

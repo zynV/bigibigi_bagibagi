@@ -130,6 +130,13 @@ async def test_monthly_reports_survive_restart_and_filter_boundaries_and_familie
         assert october.count == 2
         assert october.categories == [("🛒 Продукти", 500)]
         assert october.authors == [("Друга", 300), ("Перший", 200)]
+        assert [(name, amount) for _, name, amount in october.category_authors["🛒 Продукти"]] == [
+            ("Перший", 200), ("Друга", 300),
+        ]
+        november = await reporting.monthly_summary(CHAT_ID, 2026, 11)
+        assert [(name, amount) for _, name, amount in november.category_authors["🛒 Продукти"]] == [
+            ("Перший", 400), ("Друга", 0),
+        ]
         assert await reporting.summary(
             CHAT_ID, "month", datetime(2026, 10, 25, tzinfo=WARSAW),
         ) == october

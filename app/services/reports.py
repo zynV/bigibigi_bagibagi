@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -14,6 +14,7 @@ class Report:
     count: int
     categories: list[tuple[str, int]]
     authors: list[tuple[str, int]]
+    category_authors: dict[str, list[tuple[int, str, int]]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -78,9 +79,25 @@ class ReportService:
             ).join(Expense, Expense.user_id == User.id)
                 .where(*filt).group_by(User.id)
                 .order_by(func.sum(Expense.amount_grosz).desc()))).all()
+            members = (await session.execute(
+                select(User.id, User.display_name).join(FamilyMember, FamilyMember.user_id == User.id)
+                .where(FamilyMember.family_id == family_id).order_by(User.telegram_id)
+            )).all()
+            amounts = (await session.execute(
+                select(Category.emoji, Category.name, Expense.user_id, func.sum(Expense.amount_grosz))
+                .join(Expense, Expense.category_id == Category.id)
+                .where(*filt).group_by(Category.id, Expense.user_id)
+            )).all()
+            lookup = {(f"{emoji} {name}", user_id): int(amount)
+                      for emoji, name, user_id, amount in amounts}
+            breakdown = {
+                f"{emoji} {name}": [(user_id, author, lookup.get((f"{emoji} {name}", user_id), 0))
+                                    for user_id, author in members]
+                for emoji, name, _ in by_cat
+            }
             return Report(int(total), int(count),
                           [(f"{emoji} {name}", int(amount)) for emoji, name, amount in by_cat],
-                          [(name, int(amount)) for name, amount in by_user])
+                          [(name, int(amount)) for name, amount in by_user], breakdown)
 
     async def category_report(
         self, chat_id: int, category_id: int, period: str, *, page: int = 0,
