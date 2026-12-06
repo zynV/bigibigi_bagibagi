@@ -13,6 +13,7 @@ from ..party_bot.brain import Decision
 from ..party_bot.config import Settings
 from ..party_bot.engine import Engine
 from ..party_bot.store import Store
+from ..party_bot.tickets import FakeTicket
 
 
 def moment(hour=14, minute=0, day=6):
@@ -212,3 +213,39 @@ async def test_empty_database_allows_correcting_chat_id_and_resets_old_state(set
     assert await store.get("next_check") is None
     assert await store.history(30) == []
     assert await store.counts(moment(), "2026-12-06") == (0, 0, 0)
+
+
+@pytest.mark.asyncio
+async def test_requested_ticket_reaches_telegram_as_compact_html_and_plain_history(setup):
+    engine, store, brain, bot = setup
+    await human(engine, message_id=42, direct=True)
+    brain.decide.return_value = Decision(send=True, message="", next_check_minutes=90, ticket=FakeTicket(
+        summary="Поиск дома <для всех>", priority="High", status="To Do", assignee="Весь штаб",
+        sprint="Операция Оливье\nи мандарины", story_points=5,
+        done_when="Дом выбран & все в тапках"))
+    await engine.tick(moment() + 8)
+    request = bot.send_message.await_args.kwargs
+    assert request["parse_mode"] == "HTML"
+    assert "<code>NY-042</code>" in request["text"]
+    assert "<b>Поиск дома &lt;для всех&gt;</b>" in request["text"]
+    assert "High · To Do" in request["text"]
+    assert "Операция Оливье и мандарины" in request["text"]
+    assert "&amp;" in request["text"]
+    assert len(request["text"].splitlines()) == 6
+    assert request["reply_parameters"].message_id == 42
+    saved = (await store.history(30))[-1]["text"]
+    assert "🎭 Фейк-тикет · NY-042" in saved
+    assert "Поиск дома <для всех>" in saved
+    assert "<b>" not in saved
+    assert await store.counts(moment() + 8, "2026-12-06") == (1, 1, 1)
+
+
+@pytest.mark.asyncio
+async def test_ticket_is_not_posted_as_an_unsolicited_assignment(setup):
+    engine, _, brain, bot = setup
+    await human(engine)
+    brain.decide.return_value = Decision(send=True, message="", next_check_minutes=90, ticket=FakeTicket(
+        summary="Найти дом", priority="High", status="To Do", assignee="Весь штаб",
+        sprint="Оливье", story_points=5, done_when="Всем уютно"))
+    assert not await engine.act("conversation", moment() + 8, 1)
+    bot.send_message.assert_not_awaited()

@@ -8,6 +8,7 @@ from openai import AsyncOpenAI
 
 from ..party_bot.brain import Brain, Decision
 from ..party_bot.config import Settings
+from ..party_bot.tickets import FakeTicket
 
 
 @pytest.mark.asyncio
@@ -31,10 +32,16 @@ async def test_structured_api_request_keeps_history_as_data_and_disables_storage
         await brain.close()
 
 
+@pytest.mark.parametrize("with_ticket", [False, True])
 @pytest.mark.asyncio
-async def test_real_sdk_serializes_schema_and_parses_response_without_network(tmp_path):
+async def test_real_sdk_serializes_schema_and_parses_response_without_network(tmp_path, with_ticket):
     captured = []
     expected = Decision(send=True, message="С камином уже уютнее 🎄", next_check_minutes=90)
+    if with_ticket:
+        expected = Decision(send=True, message="", next_check_minutes=90, ticket=FakeTicket(
+            summary="Поиск дома на Новый год", priority="High", status="To Do",
+            assignee="Весь штаб", sprint="Операция Оливье", story_points=5,
+            done_when="Дом выбран, мандарины одобрили"))
 
     async def transport(request):
         captured.append(json.loads(request.content))

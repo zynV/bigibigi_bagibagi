@@ -11,6 +11,7 @@ from aiogram.types import LinkPreviewOptions, ReplyParameters
 
 from .config import MAX_MESSAGE_LENGTH, Settings
 from .store import Store
+from .tickets import render_ticket
 
 logger = logging.getLogger(__name__)
 
@@ -122,15 +123,25 @@ class Engine:
                 decision = await self.brain.decide(trigger, history, self.local(now).isoformat(), reply_id)
                 delay = min(self.settings.check_max, max(self.settings.check_min, decision.next_check_minutes))
                 await self.store.set("next_check", str(now + delay * 60))
-                text = " ".join(decision.message.split())[:MAX_MESSAGE_LENGTH].rstrip()
-                if not decision.send or not text:
+                if not decision.send:
+                    return False
+                if decision.ticket is not None:
+                    # Cards are a response to a person, never an unsolicited task assignment.
+                    if trigger != "direct":
+                        return False
+                    text, outgoing = render_ticket(decision.ticket, reply_id or human["message_id"])
+                    parse_mode = "HTML"
+                else:
+                    text = " ".join(decision.message.split())[:MAX_MESSAGE_LENGTH].rstrip()
+                    outgoing, parse_mode = text, None
+                if not text:
                     return False
                 if any(row["role"] == "assistant" and row["text"].strip() == text for row in history):
                     return False
                 if await self.store.get("paused", "0") == "1":
                     return False
                 result = await self.bot.send_message(
-                    chat_id=self.settings.chat_id, text=text, parse_mode=None,
+                    chat_id=self.settings.chat_id, text=outgoing, parse_mode=parse_mode,
                     message_thread_id=self.settings.thread_id,
                     reply_parameters=ReplyParameters(message_id=reply_id, allow_sending_without_reply=True)
                     if reply_id is not None else None,
