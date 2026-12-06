@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import re
 import time
 
@@ -9,6 +10,8 @@ from aiogram.types import Message
 
 from .config import Settings
 from .engine import Engine
+
+logger = logging.getLogger(__name__)
 
 HELP = (
     "Я Дачный дух — бот за новогодний движ 🎄\n"
@@ -35,17 +38,43 @@ def addressed(message: Message, bot_id: int, username: str) -> bool:
 
 
 def make_router(settings: Settings, engine: Engine, bot_id: int, username: str) -> Router:
-    router = Router(name="new_year_companion")
-    router.message.filter(lambda message: allowed(message, settings))
+    root = Router(name="new_year_companion")
+    router = Router(name="configured_new_year_chat")
+
+    def accept_chat_message(message: Message) -> bool:
+        accepted = allowed(message, settings)
+        if not accepted:
+            logger.info(
+                "Ignored message: chat_id=%s configured_chat_id=%s thread_id=%s "
+                "configured_thread_id=%s has_sender=%s sender_is_bot=%s",
+                message.chat.id, settings.chat_id, message.message_thread_id, settings.thread_id,
+                message.from_user is not None,
+                message.from_user.is_bot if message.from_user else None,
+            )
+        return accepted
+
+    def setup_admin(message: Message) -> bool:
+        return (message.from_user is not None and not message.from_user.is_bot
+                and message.from_user.id in settings.admins)
+
+    router.message.filter(accept_chat_message)
 
     @router.message(Command("start", "help"))
     async def help_command(message: Message):
         await message.answer(HELP.replace("Дачный дух", settings.name))
 
+    # The configured admin can discover the real group ID even when .env has the wrong one.
+    # All conversational and AI handlers remain behind the chat/topic filter.
+    @root.message(Command("id"), setup_admin)
     @router.message(Command("id"))
     async def ids(message: Message):
-        await message.answer(f"GROUP_CHAT_ID={message.chat.id}\nADMIN_USER_IDS={message.from_user.id}\n"
-                             f"MESSAGE_THREAD_ID={message.message_thread_id or ''}")
+        text = (f"GROUP_CHAT_ID={message.chat.id}\nADMIN_USER_IDS={message.from_user.id}\n"
+                f"MESSAGE_THREAD_ID={message.message_thread_id or ''}")
+        if message.chat.id != settings.chat_id:
+            text += f"\nВ .env сейчас: {settings.chat_id}"
+        elif settings.thread_id is not None and message.message_thread_id != settings.thread_id:
+            text += f"\nВ .env тема: {settings.thread_id}"
+        await message.answer(text)
 
     @router.message(Command("pause", "resume"))
     async def change_mode(message: Message):
@@ -81,4 +110,5 @@ def make_router(settings: Settings, engine: Engine, bot_id: int, username: str) 
             direct=addressed(message, bot_id, username),
         )
 
-    return router
+    root.include_router(router)
+    return root

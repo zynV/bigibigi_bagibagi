@@ -53,7 +53,8 @@ async def main() -> None:
         ])
         await bot.delete_webhook(drop_pending_updates=False)
         task = asyncio.create_task(scheduler(engine))
-        logging.info("New Year companion started for configured chat")
+        logging.info("New Year companion started for chat_id=%s thread_id=%s bot=@%s",
+                     settings.chat_id, settings.thread_id, me.username)
         await dispatcher.start_polling(bot, allowed_updates=["message"], close_bot_session=False)
     finally:
         if task is not None:
