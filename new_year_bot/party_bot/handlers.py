@@ -14,7 +14,7 @@ from .engine import Engine
 logger = logging.getLogger(__name__)
 
 HELP = (
-    "Я Дачный дух — бот за новогодний движ 🎄\n"
+    "Я Дачный дух — бот за новогодний движ, блядь 🎄\n"
     "Зови через @ или ответом. Контекст чата передаю в OpenAI.\n"
     "/pause · /resume · /status · /id"
 )
