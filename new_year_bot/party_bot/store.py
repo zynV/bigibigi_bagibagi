@@ -30,10 +30,24 @@ class Store:
             CREATE INDEX IF NOT EXISTS attempts_day ON attempts(day);
         """)
         scope = f"{chat_id}:{thread_id}"
-        previous = await self.get("scope")
-        if previous is not None and previous != scope:
-            raise ValueError("Эта база принадлежит другому чату/теме. Укажите новый DATABASE_PATH.")
-        await self.set("scope", scope)
+        # A mistyped group ID must be fixable before any conversation is recorded.
+        # Check and rebind atomically, retaining isolation once data or quotas exist.
+        await self.db.execute("BEGIN IMMEDIATE")
+        try:
+            previous = await self.get("scope")
+            if previous is not None and previous != scope:
+                async with self.db.execute("""SELECT
+                    EXISTS(SELECT 1 FROM messages) OR
+                    EXISTS(SELECT 1 FROM deliveries) OR
+                    EXISTS(SELECT 1 FROM attempts)""") as cursor:
+                    has_activity = (await cursor.fetchone())[0]
+                if has_activity:
+                    raise ValueError("Эта база принадлежит другому чату/теме. Укажите новый DATABASE_PATH.")
+                await self.db.execute("DELETE FROM state")
+            await self.set("scope", scope)
+        except BaseException:
+            await self.db.rollback()
+            raise
 
     async def close(self) -> None:
         if self.db is not None:

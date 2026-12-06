@@ -182,9 +182,33 @@ async def test_duplicate_generated_text_is_not_sent_twice(setup):
     assert await store.counts(moment() + 30, "2026-12-06") == (1, 1, 2)
 
 
+@pytest.mark.parametrize("activity", ["history", "attempts", "deliveries"])
 @pytest.mark.asyncio
-async def test_same_database_cannot_leak_history_into_another_chat(setup):
+async def test_populated_database_stays_bound_to_original_chat(setup, activity):
     engine, store, *_ = setup
+    if activity == "history":
+        await human(engine)
+    elif activity == "attempts":
+        await store.attempt(moment(), "2026-12-06")
+    else:
+        await store.delivered(1000, "Дух", "Уютный штаб", moment(), "2026-12-06")
+        # Quotas alone must protect a database even if the message history was cleared.
+        await store.db.execute("DELETE FROM messages")
+        await store.db.commit()
     await store.close()
     with pytest.raises(ValueError, match="другому чату"):
         await store.open(-999)
+    assert await store.get("scope") == f"{engine.settings.chat_id}:None"
+
+
+@pytest.mark.asyncio
+async def test_empty_database_allows_correcting_chat_id_and_resets_old_state(setup):
+    _, store, *_ = setup
+    await store.set("paused", "1")
+    await store.close()
+    await store.open(-1005934714472, 10)
+    assert await store.get("scope") == "-1005934714472:10"
+    assert await store.get("paused") is None
+    assert await store.get("next_check") is None
+    assert await store.history(30) == []
+    assert await store.counts(moment(), "2026-12-06") == (0, 0, 0)
