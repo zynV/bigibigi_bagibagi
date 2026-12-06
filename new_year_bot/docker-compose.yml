@@ -1,0 +1,15 @@
+name: new-year-companion
+services:
+  new-year-bot:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_PATH: /app/data/new_year.sqlite3
+    volumes:
+      - new_year_data:/app/data
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  new_year_data:

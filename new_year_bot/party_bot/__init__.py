@@ -1,0 +1,1 @@
+"""ChatGPT-powered party companion."""
